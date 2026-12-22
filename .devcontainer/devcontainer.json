@@ -1,0 +1,31 @@
+{
+  "name": "certmagic-s3",
+  "image": "mcr.microsoft.com/devcontainers/go:1-trixie",
+
+  // Rootless Podman: uncomment so bind-mounted files keep your host UID.
+  // "runArgs": ["--userns=keep-id"],
+
+  "remoteUser": "vscode",
+  "updateRemoteUserUID": true,
+
+  "containerEnv": {
+    "CGO_ENABLED": "1"
+  },
+
+  "postCreateCommand": "bash .devcontainer/post-create.sh",
+
+  "customizations": {
+    "vscode": {
+      "extensions": [
+        "golang.go"
+      ],
+      "settings": {
+        "go.toolsManagement.autoUpdate": true,
+        "go.lintTool": "golangci-lint",
+        "gopls": {
+          "formatting.gofumpt": true
+        }
+      }
+    }
+  }
+}
