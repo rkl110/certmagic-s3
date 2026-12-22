@@ -1,4 +1,4 @@
-FROM caddy:2.10.0-builder AS builder
+FROM caddy:2.11.9-builder AS builder
 
 RUN apk add --no-cache git ca-certificates
 

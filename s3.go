@@ -65,6 +65,10 @@ func (s3 *S3) Provision(ctx caddy.Context) error {
 		)
 	}
 
+	if err := s3.validateConfig(); err != nil {
+		return err
+	}
+
 	client, err := s3.buildS3Client()
 	if err != nil {
 		return fmt.Errorf("failed to create S3 client: %w", err)
@@ -72,6 +76,35 @@ func (s3 *S3) Provision(ctx caddy.Context) error {
 
 	s3.Client = client
 	return s3.setupEncryption()
+}
+
+// validateConfig checks settings that must hold regardless of whether the
+// module was configured through a Caddyfile or directly through JSON.
+func (s3 *S3) validateConfig() error {
+	if s3.Bucket == "" {
+		return errors.New("bucket is required")
+	}
+
+	// Falling back to other credentials here would silently use an identity
+	// the user did not intend.
+	if (s3.AccessKey == "") != (s3.SecretKey == "") {
+		return errors.New("access_key and secret_key must be specified together")
+	}
+
+	// Without this, 'host' in a JSON config would be ignored and the data
+	// sent to AWS instead of the configured provider.
+	if s3.Host != "" && s3.Endpoint == "" {
+		s3.Endpoint = "https://" + s3.Host
+		s3.UsePathStyle = true
+	}
+
+	if strings.HasPrefix(strings.ToLower(s3.Endpoint), "http://") {
+		s3.Logger.Warn("S3 endpoint uses unencrypted HTTP - certificates and private keys can be intercepted unless encryption_key is set",
+			zap.String("endpoint", s3.Endpoint),
+		)
+	}
+
+	return nil
 }
 
 func (s3 *S3) buildS3Client() (*s3sdk.Client, error) {
@@ -134,7 +167,7 @@ func (s3 *S3) buildS3Client() (*s3sdk.Client, error) {
 
 func (s3 *S3) setupEncryption() error {
 	if len(s3.EncryptionKey) == 0 {
-		s3.Logger.Info("Clear text certificate storage active")
+		s3.Logger.Warn("Clear text certificate storage active - private keys are stored unencrypted, consider setting encryption_key")
 		s3.iowrap = &CleartextIO{}
 	} else if len(s3.EncryptionKey) != 32 {
 		s3.Logger.Error("encryption key must have exactly 32 bytes")
@@ -440,8 +473,11 @@ func (s3 *S3) Stat(ctx context.Context, key string) (certmagic.KeyInfo, error) {
 
 	result, err := s3.Client.HeadObject(ctx, input)
 	if err != nil {
+		// HeadObject responses have no body, so a missing key is reported as
+		// NotFound rather than NoSuchKey.
+		var nf *types.NotFound
 		var nsk *types.NoSuchKey
-		if errors.As(err, &nsk) {
+		if errors.As(err, &nf) || errors.As(err, &nsk) {
 			return ki, fs.ErrNotExist
 		}
 		return ki, err
@@ -473,6 +509,7 @@ func (s3 *S3) CertMagicStorage() (certmagic.Storage, error) {
 	return s3, nil
 }
 
+//nolint:gocyclo // flat switch with one case per option
 func (s3 *S3) UnmarshalCaddyfile(d *caddyfile.Dispenser) error {
 	for d.Next() {
 		key := d.Val()
