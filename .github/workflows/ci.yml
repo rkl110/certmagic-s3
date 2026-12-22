@@ -78,3 +78,26 @@ jobs:
       - run: docker build -t certmagic-s3:ci .
       - name: Check that Caddy contains the storage module
         run: docker run --rm certmagic-s3:ci list-modules | grep -Fx caddy.storage.s3
+
+  release:
+    needs: [test, lint, govulncheck, docker]
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0 # full history and tags
+      - name: Create tag and GitHub release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          version=$(.github/scripts/next-version.sh)
+          if [[ -z "$version" ]]; then
+            echo "No release needed"
+            exit 0
+          fi
+          gh release create "$version" --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --generate-notes
